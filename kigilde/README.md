@@ -40,6 +40,17 @@ trotzdem schneller, weil es nur ~3 Mrd. aktive Parameter rechnet.
 | 3 | **Bilder werden nicht gecacht.** Die typische Anfrage „N Bilder, dann die Frage“: Die automatische Cache-Grenze sitzt hinter der Frage, die sich jedes Mal ändert. Der Ersatz-Snapshot an der Prefill-Stückgrenze fällt mitten in ein Bild und wird verworfen. Ergebnis bei uns mit 23 Bildern: 79 von ~4.600 Tokens aus dem Cache, nur der System-Prompt. | Bei der automatischen Cache-Grenze (`/v1/chat/completions`) setzt Infernix zusätzlich eine Grenze direkt hinter das letzte Bild bzw. Video, solange ein Marker-Platz frei ist (max. 4). Eine Folgefrage zu denselben Bildern liest dann den ganzen Bild-Präfix aus dem Cache, ohne dass der Client etwas tun muss. Vorher half nur ein eigener `"prompt_cache_breakpoint": {"mode": "explicit"}` am letzten Bild. `src/serve/openai_common.cpp` |
 | 4 | `tools/run_qwen4_35b.sh` ist nicht ausführbar. | `chmod +x` |
 
+**Getestet am 05.12.2026** auf dem DGX Spark mit Qwen4-35B-A3B:
+- Fix 2: `reasoning_effort` `off` und `none` ergeben 0 Denk-Tokens, `low/high/xhigh` wie vorher.
+- Fix 3: 23 Bilder ohne Marker, zweite Frage 6.972 von 6.990 Tokens aus dem Cache, 0,2 s statt 1,9 s.
+  Mit 6 Bildern 1.838 von 1.856.
+- Smoke-Test (`bench/smoke.py`): Reasoning-Stufen, Vision, Tool-Call alle grün.
+- Fix 1 ließ sich nicht gezielt auslösen: Der Fehler trat bei uns einmal nach ~700 Agenten-Anfragen
+  auf. Der Pfad ist derselbe, den Infernix schon für abgelehnte Grammatik-Tokens nutzt.
+
+Flash-Next lief bei uns auf dem älteren Stand `117a1442`. Mit dem Stand dieses Forks ist es noch
+nicht erneut gemessen.
+
 Dazu kommt der Ordner `kigilde/`:
 
 | Datei | Wofür |
