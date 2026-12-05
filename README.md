@@ -1,5 +1,18 @@
 # Infernix
 
+> **KI-Gilde fork.** This is [KI-Gilde](https://ki-gilde.de)'s fork of
+> [eugene-kamenev/Infernix-dgx-spark-gb10](https://github.com/eugene-kamenev/Infernix-dgx-spark-gb10),
+> which we run in production for **Qwen4-35B-A3B** and **Qwen3.8-Flash-Next** on a DGX Spark.
+> It adds three fixes:
+> - a tool-call decoder error no longer stops the whole Engine;
+> - `reasoning_effort: "off"`/`"none"` works with Qwen4;
+> - image prefixes are cached without a client breakpoint.
+>
+> It also adds compose files, benchmarks and setup notes in **[`kigilde/`](kigilde/README.md)**.
+> Write-up with all measurements (German / English):
+> [building-agents.com/de/concepts/inferenz-engines/infernix](https://building-agents.com/de/concepts/inferenz-engines/infernix)
+> · [English](https://building-agents.com/en/concepts/inferenz-engines/infernix)
+
 A from-scratch C++20/CUDA single-GPU inference engine retuned for the **NVIDIA DGX Spark** (`NVIDIA GB10`, `sm_121a`, 128 GB unified LPDDR5X, 64-bit Linux `aarch64`), based on [Infernix](https://github.com/Wallawalla47) and [NInfer](https://github.com/Neroued/ninfer).
 
 ## Features
