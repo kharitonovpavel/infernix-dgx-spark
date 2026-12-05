@@ -127,6 +127,7 @@ void apply_openai_prompt_cache_policy(GenerationRequest& request, OpenAIPromptCa
     }
 
     std::optional<CacheBoundary>* automatic_target = nullptr;
+    ChatTurn* automatic_turn                        = nullptr;
     for (auto turn = request.messages.rbegin(); turn != request.messages.rend(); ++turn) {
         // Calls and loaded tool definitions render after the turn's content parts.
         if (!turn->tool_calls.empty() || !turn->loaded_tools.empty()) {
@@ -135,6 +136,7 @@ void apply_openai_prompt_cache_policy(GenerationRequest& request, OpenAIPromptCa
         }
         if (!turn->content.empty()) {
             automatic_target = &turn->content.back().cache_boundary_after;
+            automatic_turn   = &*turn;
             break;
         }
     }
@@ -175,6 +177,40 @@ void apply_openai_prompt_cache_policy(GenerationRequest& request, OpenAIPromptCa
             automatic_target->value().evidence |= evidence;
         } else {
             *automatic_target = CacheBoundary{.evidence = evidence};
+        }
+
+        // KI-Gilde fork: images first, question last. The automatic boundary above sits behind
+        // the question, which differs on every request, and the fallback snapshot at the prefill
+        // chunk edge falls inside an image and is dropped - so a follow-up question about the same
+        // images reused nothing but the system prompt. A second automatic boundary right after the
+        // last image or video makes the media prefix itself reusable, as an explicit
+        // prompt_cache_breakpoint on that part would. Only when a marker slot is still free.
+        if (automatic_turn != nullptr) {
+            std::size_t last_media = automatic_turn->content.size();
+            for (std::size_t i = 0; i < automatic_turn->content.size(); ++i) {
+                const ContentKind kind = automatic_turn->content[i].kind;
+                if (kind == ContentKind::Image || kind == ContentKind::Video) { last_media = i; }
+            }
+            if (last_media + 1 < automatic_turn->content.size()) {
+                std::optional<CacheBoundary>& media_boundary =
+                    automatic_turn->content[last_media].cache_boundary_after;
+                std::size_t used = 0;
+                for (const ToolDefinition& tool : request.tools) {
+                    used += tool.cache_boundary_after.has_value() ? 1U : 0U;
+                }
+                for (const ChatTurn& turn : request.messages) {
+                    for (const ContentPart& part : turn.content) {
+                        used += part.cache_boundary_after.has_value() ? 1U : 0U;
+                    }
+                    used += turn.cache_boundary_after.has_value() ? 1U : 0U;
+                }
+                // Marked as explicit: automatic taps compete with the Engine's structural
+                // boundaries and only the turn's latest one is kept, which is the question again.
+                if (!media_boundary && used < kMaximumExplicitPromptCacheMarkers) {
+                    media_boundary = CacheBoundary{
+                        .evidence = infernix::SharedCandidateEvidence::ExplicitBoundary | evidence};
+                }
+            }
         }
     }
     // OpenAI already defines the automatic/explicit write policy for every request. Existing
