@@ -973,8 +973,16 @@ PublishedOutput OutputSession::commit_preview() {
             impl_->state.in_reasoning
                 ? fi::GeneratedText{impl_->open_reasoning, impl_->open_reasoning_tool_calls}
                 : fi::GeneratedText{};
-        fi::ToolCallOutputDecoder::Terminal terminal =
-            impl_->tool_call_output.finish(impl_->preview_finish_reason, open_reasoning);
+        // A decoder inconsistency (e.g. "committed tool grammar and parameter decoder disagree")
+        // belongs to this request's output alone. Raised as std::logic_error it reached the worker
+        // loop's catch-all and stopped the whole Engine (exit status 2); as RequestOutputError the
+        // Engine fails the running requests and keeps serving.
+        fi::ToolCallOutputDecoder::Terminal terminal;
+        try {
+            terminal = impl_->tool_call_output.finish(impl_->preview_finish_reason, open_reasoning);
+        } catch (const std::logic_error& error) {
+            throw runtime::RequestOutputError(std::string("tool-call output: ") + error.what());
+        }
         impl_->tool_calls      = std::move(terminal.tool_calls);
         impl_->tool_call_parse = terminal.diagnostics;
         if (!terminal.content.empty()) {
