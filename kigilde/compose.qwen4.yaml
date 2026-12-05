@@ -1,0 +1,62 @@
+# Qwen4-35B-A3B (NVFP4 FastQ-RHT16) mit Infernix auf dem DGX Spark — so läuft es bei der KI-Gilde.
+#
+#   INFERNIX_REPO=/pfad/zu/infernix-dgx-spark MODELS=/pfad/zu/qwen4 CACHE=/pfad/zu/cache \
+#     docker compose -f kigilde/compose.qwen4.yaml up -d
+#
+# Speicher (121 GiB Unified Memory): ~102 GiB belegt, ~19 GiB bleiben frei.
+#   Gewichte 21 GiB · n-gram-Tabelle 19 GiB (RAM) · KV-Cache 1M Tokens int8 = 12 GiB · Host-Tier 24 GiB
+# Kleiner starten: --kv-capacity 524288 und --host-context-mib 4096 → ~63 GiB.
+services:
+  infernix-qwen4:
+    image: infernix-deps:local
+    container_name: infernix-qwen4
+    # Kein automatischer Neustart: Auf dem GB10 teilen sich CPU und GPU den Speicher. Ein Neustart
+    # in einen vollen Speicher kann das ganze System in den Swap treiben.
+    restart: "no"
+    stop_grace_period: 120s
+    runtime: nvidia
+    ports: ["127.0.0.1:8000:8000"]
+    ipc: host
+    ulimits: { memlock: -1 }
+    environment:
+      INFERNIX_EXPERTS_ON_GPU: "1"
+      INFERNIX_DRAFT_EXPERT_PRUNE: "0.10"
+      INFERNIX_TMP_NGRAM_PARALLEL_GATHER: "1"
+      # Prefill-Stücke laufen abwechselnd mit dem Decode laufender Antworten: Streams stocken
+      # nicht mehr, wenn nebenan ein 60K-Prompt eingelesen wird.
+      INFERNIX_TMP_DECODE_SHARE: "0.5"
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      - ${INFERNIX_REPO:?Pfad zum Repo}:/src:ro
+      - ${MODELS:?Ordner mit dem Qwen4-Artefakt}:/models:ro
+      - ${CACHE:?Ordner für die Prefix-Cache-Datei}:/cache
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    command: >
+      /src/build-native/apps/infernix-serve
+      /models/Qwen4-35B-A3B-NVFP4-FastQ-RHT16-Infernix.infernix
+      --model-id qwen4-35b-a3b
+      --expert-a4-activations --vision
+      --spec mtp --draft-tokens auto --lm-head-draft
+      --ngram-volume /models/Qwen4-35B-A3B-NVFP4-Infernix.infernix.ngram
+      --ngram-residency ram --ngram-cache-mib 16384
+      --ngram-draft-tokens 31 --ngram-min-match 8
+      --kv-dtype int8 --kv-capacity 1048576 --max-context 262144
+      --temperature 1.0 --top-p 0.95 --min-p 0.0 --top-k 20
+      --prefill-chunk 4096 --default-max-tokens 32768
+      --preserve-thinking --restore-tool-reasoning
+      --reasoning-effort high --reasoning-loop conclude
+      --host-context-mib 24576
+      --prefix-cache-file /cache/prefix-cache.bin --prefix-cache-save-mins 30
+      --tolerant-tool-calls
+      --max-concurrency 8 --max-pending-requests 32 --pending-timeout-ms 300000
+      --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 300s

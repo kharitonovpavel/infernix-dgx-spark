@@ -1,0 +1,8 @@
+# Build- und Laufzeit-Image für Infernix auf dem DGX Spark (GB10, sm_121a).
+# Der Spark-Host hat weder ninja noch die ffmpeg-Header; gebaut und betrieben wird
+# deshalb in diesem Container. Bauen:  docker build -t infernix-deps:local -f kigilde/Dockerfile.deps kigilde
+FROM nvidia/cuda:13.0.3-devel-ubuntu24.04
+ARG DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends cmake ninja-build pkg-config git curl \
+    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libcurl4-openssl-dev libjpeg-turbo8-dev ca-certificates \
+    && rm -rf /var/lib/apt/lists/*

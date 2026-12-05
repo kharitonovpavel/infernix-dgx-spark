@@ -1,0 +1,53 @@
+# Qwen3.8-Flash-Next (NVIDIA FP4, FastQ-RHT16) mit Infernix auf dem DGX Spark — unser Betrieb
+# vom 28.11. bis 04.12.2026, seitdem Rückweg hinter Qwen4. Nie gleichzeitig mit Qwen4 starten.
+#
+#   INFERNIX_REPO=/pfad/zu/infernix-dgx-spark MODELS=/pfad/zu/flash-next \
+#     docker compose -f kigilde/compose.flashnext.yaml up -d
+#
+# Speicher: ~85 GiB. Die n-gram-Tabelle (27 GiB) wird von der NVMe gelesen (--ngram-residency volume),
+# sonst passt das Modell (~70 GiB Gewichte) nicht neben KV-Cache und System.
+services:
+  infernix-flashnext:
+    image: infernix-deps:local
+    container_name: infernix-flashnext
+    restart: "no"
+    runtime: nvidia
+    ports: ["127.0.0.1:8000:8000"]
+    ipc: host
+    ulimits: { memlock: -1 }
+    environment:
+      INFERNIX_EXPERTS_ON_GPU: "1"
+      INFERNIX_DRAFT_EXPERT_PRUNE: "0.10"
+      INFERNIX_TMP_DECODE_SHARE: "0.5"
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+    volumes:
+      - ${INFERNIX_REPO:?Pfad zum Repo}:/src:ro
+      - ${MODELS:?Ordner mit dem Flash-Next-Artefakt}:/models
+    deploy:
+      resources:
+        reservations:
+          devices: [{ driver: nvidia, count: all, capabilities: [gpu] }]
+    command: >
+      /src/build-native/apps/infernix-serve
+      /models/Qwen3.8-Flash-Next-NVIDIA-FP4-Local-Infernix-FastQ-RHT16.infernix
+      --model-id qwen3.8-flash-next
+      --expert-a4-activations --vision
+      --spec mtp --draft-tokens auto --lm-head-draft
+      --ngram-draft-tokens 31 --ngram-min-match 8
+      --ngram-volume /models/Qwen3.8-Flash-Next-NVIDIA-FP4-Local-Infernix.ngram
+      --ngram-residency volume --ngram-cache-mib 4096
+      --kv-dtype int8 --kv-capacity 262144 --max-context 262144
+      --temperature 1.0 --top-p 0.9 --min-p 0.1 --top-k 20
+      --prefill-chunk 4096 --default-max-tokens 32768
+      --preserve-thinking --chat-template /src/tools/chat_templates/qwen3_8.jinja
+      --restore-tool-reasoning --reasoning-effort medium --reasoning-loop conclude
+      --host-context-mib 2048 --tolerant-tool-calls
+      --max-concurrency 8 --max-pending-requests 32 --pending-timeout-ms 300000
+      --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 300s
