@@ -932,6 +932,11 @@ bool fast_path_applies(FastPath path, const FastPathConfiguration& configuration
 }
 
 bool fast_path_qualified(FastPath path, const FastPathConfiguration& configuration) {
+    // KI-Gilde fork: screened-lm-head off (as upstream PR #16, agostino-code). Its 2-bit screen is
+    // approximate and also served speculative verification, so rejected n-gram/MTP drafts could be
+    // committed. Live Qwen4-35B agent sessions (60-120K context) then ran into whitespace until the
+    // output limit, n-gram acceptance ~100 %. Still selectable with --fast-path screened-lm-head.
+    if (path == FastPath::ScreenedLmHead) { return false; }
     return std::any_of(kQualified.begin(), kQualified.end(), [&](const Qualification& entry) {
         return entry.path == path && entry.configuration == configuration;
     });
