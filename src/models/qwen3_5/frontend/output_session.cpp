@@ -164,7 +164,15 @@ struct DecoderState {
     // #64088). `tool_call_tail` keeps the call's last bytes, enough to see a close split by tokens.
     bool in_tool_call = false;
     std::string tool_call_tail;
+    // KI-Gilde fork: whitespace-only answer tokens in a row (see kWhitespaceRunLimit).
+    std::uint32_t whitespace_run = 0;
 };
+
+// KI-Gilde fork: Qwen4-35B agent sessions occasionally tipped into whitespace right after the
+// thinking closed and produced nothing else until the output limit (up to 32K tokens). An answer
+// never needs this many whitespace-only tokens in a row, so the request ends there (finish
+// "length"), outside reasoning and tool-call arguments.
+inline constexpr std::uint32_t kWhitespaceRunLimit = 256;
 
 inline constexpr std::string_view kToolCallClose = "</tool_call>";
 
@@ -764,6 +772,18 @@ runtime::OutputDecision OutputSession::preview_model(std::span<const TokenId> to
             }
             terminalize(impl_->preview_state, impl_->policy, impl_->preview_output, count);
             return complete(count, FinishReason::StopToken);
+        }
+        if (!impl_->preview_state.in_reasoning && !impl_->preview_state.in_tool_call &&
+            !bytes.empty()) {
+            const bool blank = std::all_of(bytes.begin(), bytes.end(), [](char c) {
+                return c == ' ' || c == '\n' || c == '\r' || c == '\t';
+            });
+            impl_->preview_state.whitespace_run = blank ? impl_->preview_state.whitespace_run + 1 : 0;
+            if (impl_->preview_state.whitespace_run >= kWhitespaceRunLimit) {
+                impl_->record_tool_call(token, bytes);
+                terminalize(impl_->preview_state, impl_->policy, impl_->preview_output, count);
+                return complete(count, FinishReason::OutputLimit);
+            }
         }
         impl_->record_tool_call(token, bytes);
     }
