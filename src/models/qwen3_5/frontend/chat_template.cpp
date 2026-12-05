@@ -174,6 +174,10 @@ Json template_parameters(const ChatRenderOptions& options, const Json& special_t
             throw std::invalid_argument(std::string(name) + " must be a boolean");
         }
     }
+    // chat_template_kwargs may carry Qwen4's own name for it.
+    if (context.contains("reasoning_effort") && context["reasoning_effort"] == "off") {
+        context["reasoning_effort"] = "none";
+    }
     if (context.contains("reasoning_effort")) {
         const auto& effort = context["reasoning_effort"];
         if (!effort.is_string() ||
@@ -187,8 +191,11 @@ Json template_parameters(const ChatRenderOptions& options, const Json& special_t
         }
         // The protocol's 'none' is an explicit disable. Other efforts retain template defaults and
         // render as the nearest effort the template accepts.
+        // Templates differ in how they name "no thinking" (Qwen3.x has no effort for it, Qwen4
+        // knows "off" but rejects "none"); every one honours enable_thinking=false.
         if (!thinking) {
             context["enable_thinking"] = false;
+            context.erase("reasoning_effort");
         } else {
             const std::string requested = effort.get<std::string>();
             context["reasoning_effort"] = accepted_effort(requested, accepted_efforts);
