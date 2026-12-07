@@ -204,7 +204,7 @@ def ngram_config(config: dict) -> NgramConfig:
 
 # ---------------------------------------------------------------------------- routed expert banks
 
-from .expert_banks import ExpertBankSource, import_expert_bank, weight_only_bank
+from .expert_banks import _BANK_CHUNK, ExpertBankSource, import_expert_bank, weight_only_bank
 
 
 
