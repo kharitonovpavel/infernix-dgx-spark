@@ -262,11 +262,22 @@ def fp8_block_matrix_raw(store: SafetensorsSource, leaf: str, shape: tuple[int, 
     _signature(store, leaf + ".weight", (n, k), "F8_E4M3")
     scale = leaf + ".weight_scale_inv"
     info = store.describe(scale)
-    if tuple(info.shape) != (n // block, k // block) or info.dtype != "BF16":
+    if tuple(info.shape) != (n // block, k // block) or info.dtype not in ("BF16", "F32"):
         raise ValueError(f"{scale}: fp8_e4m3fn_b128 stores BF16{(n // block, k // block)} scales verbatim, "
                          f"got {info.dtype}{tuple(info.shape)}")
     codes = store.read_flat(leaf + ".weight").view(torch.uint8).reshape(n, k).numpy().copy()
-    words = store.read_flat(scale).reshape(n // block, k // block).view(torch.int16).numpy().view("<u2").copy()
+    raw_scales = store.read_flat(scale).reshape(n // block, k // block)
+    if info.dtype == "BF16":
+        words = raw_scales.view(torch.int16).numpy().view("<u2").copy()
+    else:
+        bf16 = raw_scales.to(torch.bfloat16)
+        # FP32 tile scales of the satellitedown checkpoint do not fit the BF16 word
+        # layout: round to nearest (error <= the BF16 mantissa step, ~0.4 %, far below
+        # the E4M3 quantum).
+        if not torch.equal(raw_scales, bf16.to(torch.float32)):
+            import os
+            os.write(2, ("NOTE " + scale + ": FP32 tile scales rounded to BF16 (not bit-exact)" + chr(10)).encode())
+        words = bf16.view(torch.int16).numpy().view("<u2").copy()
     return codes, words
 
 
